@@ -1,0 +1,44 @@
+strategy: "Direct"
+
+# LLM configuration
+model: "deepseek-ai/DeepSeek-V4.1-Flash"
+temperature: 1.0
+reasoning_effort: high
+endpoint_url: "https://inference.rcp.epfl.ch/v1/"
+api_key: "RCP_API_KEY"
+
+# Data configuration
+dataset: "TEP"
+window_size: 20
+window_stride: 20
+dataset_options:
+  enable_fault_grouping: false
+  exclude_unknown_faults: true
+  excluded_diagnosis_labels:
+    - Fault 03
+    - Fault 09
+    - Fault 15
+  validation_windows_per_label: 20
+  validation_sampling_seed: 42
+  validation_sampling_strategy: run_balanced
+
+# Agent configuration
+max_steps: 1
+system_prompt_file: "data/TEP/technical_report.md"
+system_prompt: |
+  Diagnose the Tennessee Eastman Process using the raw time-series window supplied by the user. Submit exactly one of these supported diagnoses:
+  - Normal: no process fault.
+  - A/C Feed Ratio Disturbance
+  - B Composition Disturbance
+  - Reactor Cooling Water Temperature Disturbance: reactor cooling-water inlet temperature step.
+  - Condenser Cooling Water Temperature Disturbance: condenser cooling-water inlet temperature step.
+  - A Feed Loss Disturbance
+  - C Header Pressure / Availability Disturbance
+  - Stream-4 Feed Composition Variation
+  - C Feed Temperature Variation
+  - Reactor Cooling Water Temperature Variation: reactor cooling-water inlet temperature variation.
+  - Condenser Cooling Water Temperature Variation: condenser cooling-water inlet temperature variation.
+  - Reaction Kinetics Disturbance
+  - Reactor Cooling Water Valve Sticking
+single_pass_tool_calls: []
+tools: {}

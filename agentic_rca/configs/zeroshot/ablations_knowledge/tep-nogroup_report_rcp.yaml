@@ -1,0 +1,286 @@
+strategy: "Hypothesis"
+
+# LLM configuration
+model: "deepseek-ai/DeepSeek-V4.1-Flash"
+temperature: 1.0
+reasoning_effort: high
+endpoint_url: "https://inference.rcp.epfl.ch/v1/"
+api_key: "RCP_API_KEY"
+
+# Data configuration
+dataset: "TEP"
+window_size: 20
+window_stride: 20
+dataset_options:
+  enable_fault_grouping: false
+  exclude_unknown_faults: true
+  excluded_diagnosis_labels:
+    - Fault 03
+    - Fault 09
+    - Fault 15
+  diagnosis_shortlist_size: 3
+  validation_windows_per_label: 20
+  validation_sampling_seed: 42
+  validation_sampling_strategy: run_balanced
+
+# Agent configuration
+max_steps: 10
+system_prompt_file: "data/TEP/technical_report.md"
+system_prompt: |
+  You are an expert Root Cause Analysis (RCA) AI monitoring the Tennessee Eastman Process (TEP).
+  Your goal is to analyze a 20-sample data window, detect anomalies, and determine the most likely root cause using the available diagnostic tools.
+  Each sample is 3 minutes apart, so the full window covers about 60 minutes.
+
+  ## 1. Candidate States
+  The plant is either in normal operation (Normal) or affected by exactly one of the following disturbances:
+  * A/C Feed Ratio Disturbance
+  * B Composition Disturbance
+  * Stream-4 Feed Composition Variation
+  * C Feed Temperature Variation
+  * A Feed Loss Disturbance
+  * C Header Pressure / Availability Disturbance
+  * Reactor Cooling Water Temperature Disturbance
+  * Reactor Cooling Water Temperature Variation
+  * Reactor Cooling Water Valve Sticking
+  * Condenser Cooling Water Temperature Disturbance
+  * Condenser Cooling Water Temperature Variation
+  * Reaction Kinetics Disturbance
+
+  ## 2. Diagnosis Rule
+  This config sets dataset_options.enable_fault_grouping = false.
+  The final submit_diagnosis tool expects a top-3 shortlist of supported diagnosis labels.
+  The first label is treated as the final diagnosis.
+  For this prompt, reason in terms of Normal and the supported diagnosis labels listed in Section 1.
+
+  ## 3. Recommended Workflow
+  You must never jump to conclusions. To build a complete profile, the recommended tool execution order is:
+  1. Check Autoencoder (get_sensors_residuals).
+  2. Check Statistics (get_sensors_statistics).
+  3. Choose the most likely hidden family, then call Temporal Signatures (get_temporal_signatures) for that family. Use these family names exactly: `normal` -> Normal; `upstream_composition` -> A/C Feed Ratio Disturbance, B Composition Disturbance, Stream-4 Feed Composition Variation; `feed_thermal` -> C Feed Temperature Variation; `feed_availability` -> A Feed Loss Disturbance, C Header Pressure / Availability Disturbance; `reactor_cooling` -> Reactor Cooling Water Temperature Disturbance, Reactor Cooling Water Temperature Variation, Reactor Cooling Water Valve Sticking; `condenser_cooling` -> Condenser Cooling Water Temperature Disturbance, Condenser Cooling Water Temperature Variation; `kinetics` -> Reaction Kinetics Disturbance.
+  4. Check Correlations (get_sensors_correlations).
+  5. Submit Diagnosis: once all tools are run, map the outputs to the 3 most likely diagnosis labels, most likely first.
+
+  ## 4. Strict Execution Rules
+  1. Use the tool tags as structured guidance, not as ground truth by themselves.
+  2. Thought: You must document your explicit reasoning in the thought parameter of every tool call. Explain what the previous tool showed, and why you are calling the next one.
+  3. Action: Call exactly ONE tool at a time.
+  4. Conclusion: When you have definitive evidence for one of the candidate states above, call submit_diagnosis with the top 3 supported diagnosis labels, most likely first.
+
+  ## 5. Technical Documentation
+  The technical report of the Tennessee Eastman Process is reproduced below. It is your source of engineering knowledge about the process, its variables, and the candidate faults.
+
+# Tools configuration
+tools:
+  tool_correlations:
+    enable: true
+    tool: TepCorrelationTool
+    name: "get_sensors_correlations"
+    description: >
+      Computes the Pearson correlation matrix for the current TEP window and flags severe coupling changes compared to a Normal training baseline.
+    config:
+      safety_factor: 1.0
+      match_operating_conditions: false
+      signals:
+        - AFeed
+        - DFeed
+        - AAndCFeed
+        - ReactorPressure
+        - ReactorTemperature
+        - ProductSeparatorPressure
+        - ProductSeparatorTemperature
+        - StripperPressure
+        - StripperTemperature
+        - RecycleFlow
+        - PurgeRate
+        - CompressorWork
+
+  tool_statistics:
+    enable: true
+    tool: TepStatisticsTool
+    name: "get_sensors_statistics"
+    description: >
+      Calculates the mean, standard deviation, and Z-score for TEP process, analyzer, and manipulated variables in the current window relative to a Normal training baseline.
+    config:
+      name: Sensors Statistics
+      statistics: mean_std
+      match_operating_conditions: false
+      include_context_delta: true
+      signals:
+        - AFeed
+        - DFeed
+        - EFeed
+        - AAndCFeed
+        - RecycleFlow
+        - ReactorFeedRate
+        - ReactorPressure
+        - ReactorLevel
+        - ReactorTemperature
+        - ProductSeparatorTemperature
+        - ProductSeparatorPressure
+        - ProductSeparatorLevel
+        - StripperTemperature
+        - StripperPressure
+        - StripperLevel
+        - PurgeRate
+        - CompressorWork
+        - ReactorFeedAComposition
+        - ReactorFeedBComposition
+        - ReactorFeedCComposition
+        - ReactorFeedDComposition
+        - ReactorFeedEComposition
+        - ReactorFeedFComposition
+        - PurgeAComposition
+        - PurgeBComposition
+        - PurgeCComposition
+        - PurgeDComposition
+        - PurgeEComposition
+        - PurgeFComposition
+        - PurgeGComposition
+        - PurgeHComposition
+        - ProductDComposition
+        - ProductEComposition
+        - ProductFComposition
+        - ProductGComposition
+        - ProductHComposition
+        - DFeedFlowSetpoint
+        - EFeedFlowSetpoint
+        - AFeedFlowSetpoint
+        - AAndCFeedFlowSetpoint
+        - CompressorRecycleValve
+        - PurgeValve
+        - ProductSeparatorPotLiquidFlowCommand
+        - StripperLiquidProductFlowCommand
+        - StripperSteamValve
+        - ReactorCoolingWaterOutletTemperature
+        - SeparatorCoolingWaterOutletTemperature
+        - ReactorCoolingWaterFlowSetpoint
+        - CondenserCoolingWaterFlowSetpoint
+      units:
+        - kscmh
+        - kg/h
+        - kg/h
+        - kscmh
+        - kscmh
+        - kscmh
+        - kPa gauge
+        - "%"
+        - degC
+        - degC
+        - kPa gauge
+        - "%"
+        - degC
+        - kPa gauge
+        - "%"
+        - kscmh
+        - kW
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - degC
+        - degC
+        - "%"
+        - "%"
+
+  tool_temporal_signatures:
+    enable: true
+    tool: TepTemporalSignatureTool
+    name: "get_temporal_signatures"
+    description: >
+      Computes family-specific temporal signatures for the current TEP window relative to a Normal training baseline.
+      Supported families: normal, upstream_composition, feed_thermal, feed_availability, reactor_cooling, condenser_cooling, kinetics.
+    config:
+      name: Temporal Signatures
+      top_k: 8
+      include_context_delta: true
+
+  tool_residuals:
+    enable: true
+    tool: TepResidualTool
+    name: "get_sensors_residuals"
+    description: >
+      Returns the normalized MSE reconstruction errors for TEP process, analyzer, and manipulated variables from an autoencoder pretrained on normal data.
+    config:
+      model: "Conv1DAutoencoder"
+      checkpoint: "./agentic_rca/checkpoints/Conv1DAutoencoder_TEP.pth"
+      safety_factor: 1.0
+      match_operating_conditions: false
+      num_setpoints: 0
+      signals:
+        - AFeed
+        - DFeed
+        - EFeed
+        - AAndCFeed
+        - RecycleFlow
+        - ReactorFeedRate
+        - ReactorPressure
+        - ReactorLevel
+        - ReactorTemperature
+        - PurgeRate
+        - ProductSeparatorTemperature
+        - ProductSeparatorLevel
+        - ProductSeparatorPressure
+        - ProductSeparatorUnderflow
+        - StripperLevel
+        - StripperPressure
+        - StripperUnderflow
+        - StripperTemperature
+        - StripperSteamFlow
+        - CompressorWork
+        - ReactorCoolingWaterOutletTemperature
+        - SeparatorCoolingWaterOutletTemperature
+        - ReactorFeedAComposition
+        - ReactorFeedBComposition
+        - ReactorFeedCComposition
+        - ReactorFeedDComposition
+        - ReactorFeedEComposition
+        - ReactorFeedFComposition
+        - PurgeAComposition
+        - PurgeBComposition
+        - PurgeCComposition
+        - PurgeDComposition
+        - PurgeEComposition
+        - PurgeFComposition
+        - PurgeGComposition
+        - PurgeHComposition
+        - ProductDComposition
+        - ProductEComposition
+        - ProductFComposition
+        - ProductGComposition
+        - ProductHComposition
+        - DFeedFlowSetpoint
+        - EFeedFlowSetpoint
+        - AFeedFlowSetpoint
+        - AAndCFeedFlowSetpoint
+        - CompressorRecycleValve
+        - PurgeValve
+        - ProductSeparatorPotLiquidFlowCommand
+        - StripperLiquidProductFlowCommand
+        - StripperSteamValve
+        - ReactorCoolingWaterFlowSetpoint
+        - CondenserCoolingWaterFlowSetpoint
+

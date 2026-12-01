@@ -1,0 +1,399 @@
+strategy: "SinglePass"
+
+# LLM configuration
+model: "Qwen/Qwen3-30B-A3B-Thinking-2507"
+temperature: 0.6
+reasoning_effort: high
+endpoint_url: "http://localhost:11434/v1"
+api_key: "ollama"
+
+# Data configuration
+dataset: "TEP"
+window_size: 20
+window_stride: 20
+dataset_options:
+  enable_fault_grouping: false
+  exclude_unknown_faults: true
+  excluded_diagnosis_labels:
+    - Fault 03
+    - Fault 09
+    - Fault 15
+  validation_windows_per_label: 20
+  validation_sampling_seed: 42
+  validation_sampling_strategy: run_balanced
+
+# Agent configuration
+max_steps: 1
+single_pass_tool_calls:
+  - tool: tool_residuals
+  - tool: tool_statistics
+  - tool: tool_temporal_signatures
+    arguments:
+      family: normal
+  - tool: tool_temporal_signatures
+    arguments:
+      family: upstream_composition
+  - tool: tool_temporal_signatures
+    arguments:
+      family: feed_thermal
+  - tool: tool_temporal_signatures
+    arguments:
+      family: feed_availability
+  - tool: tool_temporal_signatures
+    arguments:
+      family: reactor_cooling
+  - tool: tool_temporal_signatures
+    arguments:
+      family: condenser_cooling
+  - tool: tool_temporal_signatures
+    arguments:
+      family: kinetics
+  - tool: tool_correlations
+system_prompt: |
+  You are an expert Root Cause Analysis (RCA) AI monitoring the Tennessee Eastman Process (TEP).
+  Your goal is to analyze a 20-sample data window, detect anomalies, and determine the most likely root cause using the precomputed diagnostic evidence appended below.
+  Each sample is 3 minutes apart, so the full window covers about 60 minutes.
+
+  ## 1. System Architecture & Physics
+  The TEP is a closed-loop chemical plant with upstream feeds, a reactor, a condenser, a separator, a stripper, and a recycle compressor loop.
+  * Feed system: Material enters through AFeed, DFeed, EFeed, and AAndCFeed. Disturbances here usually appear first in feed rates, feed compositions, reactor feed rate, reactor temperature, and reactor pressure.
+  * Reactor: The main chemical reaction happens here. ReactorPressure, ReactorLevel, ReactorTemperature, and ReactorFeedRate show whether the reaction mass and heat balance stay stable.
+  * Condenser and separator: Reactor output is cooled and separated. ProductSeparatorTemperature, ProductSeparatorPressure, ProductSeparatorLevel, RecycleFlow, and PurgeRate show how the downstream vapor-liquid balance reacts.
+  * Stripper: The separator liquid is stripped here, using the stream-4 feed (AAndCFeed) as stripping gas and steam for heat; the stripper overhead joins the recycle gas back to the reactor. StripperTemperature, StripperPressure, StripperLevel, and StripperSteamFlow show whether the downstream product-removal path is stable.
+  * Recycle compressor loop: Gas is recycled through the compressor. RecycleFlow, PurgeRate, and CompressorWork show how gas inventory and recycle pressure are changing.
+  * Cooling-water paths: The reactor and condenser remove heat through cooling-water circuits. ReactorCoolingWaterOutletTemperature, SeparatorCoolingWaterOutletTemperature, ReactorCoolingWaterFlowSetpoint, and CondenserCoolingWaterFlowSetpoint show whether the plant is struggling to remove heat or whether the cooling loops are compensating for a disturbance.
+  * Direction of propagation: vapor leaves the reactor, is cooled in the condenser, and is split in the separator; the gas is recycled to the reactor (and partly purged), and the separator liquid flows to the stripper. The stripper therefore sits at the end of the liquid path: besides its own inputs (stream 4 and steam), it receives every change in separator temperature, liquid flow, and composition. ReactorPressure, ProductSeparatorPressure, and StripperPressure are linked through one gas loop. When both the stripper and the units upstream of it deviate, an upstream entry must be considered as well as an entry at the stripper.
+
+  ## 2. Causal Structure & Variable Types
+  You must understand the role of each signal returned by the tools.
+  * Process variables: pressures, temperatures, levels, measured flows, and CompressorWork. These describe the physical state of the plant.
+  * Analyzer variables: composition signals such as ReactorFeedAComposition, PurgeAComposition, ProductDComposition, and the other composition variables. These are especially useful to confirm feed-composition disturbances and reaction-kinetics changes.
+  * Setpoints / commanded targets: DFeedFlowSetpoint, EFeedFlowSetpoint, AFeedFlowSetpoint, AAndCFeedFlowSetpoint, ReactorCoolingWaterFlowSetpoint, CondenserCoolingWaterFlowSetpoint. These tell you what feed-delivery or cooling target the plant is trying to hold.
+  * Control outputs / actuator commands: CompressorRecycleValve, PurgeValve, ProductSeparatorPotLiquidFlowCommand, StripperLiquidProductFlowCommand, StripperSteamValve. These are adjusted by the internal control loops to keep the plant stable. Expect these to change to compensate for faults.
+  Evidence can come from process variables, analyzer variables, setpoints, and control outputs. Process variables show the plant state. Analyzer variables confirm composition and reaction effects. Setpoints and control outputs show how the control system is reacting.
+
+  ## 4. Fault Descriptions
+  Each candidate state is described by its physical mechanism, where the disturbance enters the plant, how the control system is expected to react, and how the effect propagates. Compare these expectations with the evidence returned by your tools. Secondary effects spread through the recycle loop to many variables in most faults; the entry point and the controller response are the most discriminating evidence.
+  A step changes a condition once and keeps it changed. A random variation changes it repeatedly and smoothly; how it looks in one 60-minute window depends on how fast it changes, which is given for each variation below. A slow variation can look like a drift or a level shift within one window, so the noise level alone does not separate a step from a variation.
+
+  ### A. Normal Operation
+  * Physics: the plant runs at its operating point without any disturbance. The plant has about 50 measured variables, and the analyzers update only every 6 or 15 minutes, so in any normal hour a few signals sit 2 to 3 standard deviations from their mean by chance, in unrelated directions and without a common cause.
+  * Controller response: the control loops make only their usual small corrections; no actuator or setpoint moves persistently outside its normal range.
+  * Discriminating evidence: every fault below either makes the controller of the affected loop move its actuator persistently and well beyond its normal range, or makes the loop it enters fluctuate abnormally. Isolated small deviations without such a controller response and without a mechanism linking them are what normal operation looks like.
+
+  ### B. Stream-4 Feed Composition Disturbances
+  The A feed (stream 1) and the purge are adjusted by the control system in response to the gas-loop composition. Because these controllers act against a composition change, a sustained change is partly compensated, and the compensating flows carry evidence alongside the analyzers.
+  * A/C Feed Ratio Disturbance (step): the A content of the stream-4 feed decreases and its C content increases, while its B content stays constant.
+    - Entry point: less A and more C enter with stream 4, so the A and C compositions of the reactor feed and purge (ReactorFeedAComposition, ReactorFeedCComposition, PurgeAComposition, PurgeCComposition) shift in opposite directions.
+    - Controller response: the plant makes up the missing A through the separate A feed, so AFeedFlowSetpoint and AFeed rise together and stay raised.
+    - Discriminating evidence: a sustained, steady shift of the A/C analyzer pair and of the A feed tracking its setpoint, in the direction set by the disturbance (less A, more C, more make-up A), with the B analyzers essentially unchanged.
+  * B Composition Disturbance (step): the fraction of inert B in the stream-4 feed increases, while the A/C ratio stays constant.
+    - Entry point: B is inert and accumulates in the gas loop, so ReactorFeedBComposition and PurgeBComposition rise, and the extra B dilutes the other components of the recycle gas.
+    - Controller response: the purge is the only exit for inerts, so PurgeValve and PurgeRate open and stay open to control the B inventory.
+    - Propagation: the larger purge and the diluted recycle gas shift the other gas-loop compositions.
+    - Discriminating evidence: a sustained opening of the purge with the B analyzers raised, while the A/C ratio stays comparatively stable and the A feed is not the primary compensation.
+  * Stream-4 Feed Composition Variation (random variation): the A and B content of the stream-4 feed vary randomly, smoothly, and independently of each other (C makes up the rest), taking a new value roughly every 20 minutes to 1.5 hours.
+    - Entry point: the reactor-feed and purge analyzers follow the changing feed composition. Because the composition changes on a time scale comparable to the 60-minute window, one window can show a drift or an apparent level shift rather than fast fluctuations.
+    - Controller response: the A feed and the purge keep adjusting as the composition keeps changing, in either direction.
+    - Discriminating evidence: unlike the two composition steps, which change the feed once, the compensation keeps changing: the A feed and the analyzers keep moving, and the direction of change is not fixed by the disturbance. Because A and B vary independently, the B analyzers need not move in a given window.
+
+  ### C. Feed Thermal Disturbances
+  * C Feed Temperature Variation (random variation): the temperature of the stream-4 (A/C) feed varies randomly and smoothly, taking a new value roughly every 20 minutes to 1.5 hours. Only the temperature of stream 4 is disturbed, not its composition or its flow setpoint.
+    - Entry point: stream 4 enters at the stripper as stripping gas, so the stripper heat balance is disturbed first and StripperTemperature deviates; within one window this can look like swings, a drift, or a shift.
+    - Controller response: the stripper steam (StripperSteamValve, StripperSteamFlow) adjusts to hold the stripper temperature.
+    - Propagation: through the stripper overhead, which joins the recycle gas back to the reactor.
+    - Discriminating evidence: thermal fluctuations that originate in the stripper, with no entry in a cooling-water circuit, a feed composition, or a feed flow that would explain them from upstream (see the direction of propagation in section 1).
+
+  ### D. Feed Availability Disturbances
+  * A Feed Loss Disturbance (step): the A feed supply (stream 1) is lost, so less A enters the plant.
+    - Entry point: the measured A feed (AFeed) drops.
+    - Controller response: the flow controller opens towards its limit, so AFeedFlowSetpoint rises strongly, possibly to saturation, but AFeed stays low because the supply is missing.
+    - Propagation: less A reaches the reactor, so the A content of the reactor feed and purge (ReactorFeedAComposition, PurgeAComposition) falls while the C content rises, and the reactions consuming A slow down, changing reactor pressure and heat release.
+    - Discriminating evidence: the A feed does not follow its setpoint (AFeedFlowSetpoint high or saturated while AFeed stays low). The A/C analyzers shift in opposite directions here as in the A/C ratio disturbance, so they do not separate the two faults; the A feed measurement does.
+  * C Header Pressure / Availability Disturbance (step): the stream-4 (A/C) header loses pressure, so less A/C feed reaches the plant.
+    - Entry point: the measured stream-4 feed (AAndCFeed) drops.
+    - Controller response: the flow controller opens towards its limit, so AAndCFeedFlowSetpoint rises strongly, possibly to saturation, but AAndCFeed stays low.
+    - Propagation: less reactant reaches the reactor, which changes reactor and separator pressures; less stripping gas reaches the stripper.
+    - Discriminating evidence: the stream-4 feed does not follow its setpoint, while the feed composition itself is unchanged.
+
+  ### E. Reactor Cooling Disturbances
+  The reactor cooling-water inlet temperature is not measured. The heat removed from the reactor depends on the difference between ReactorTemperature and ReactorCoolingWaterOutletTemperature, and the reactor temperature controller adjusts the cooling-water flow (ReactorCoolingWaterFlowSetpoint) to keep the heat removal right. As a result, once the controller compensates, ReactorTemperature and ReactorCoolingWaterOutletTemperature stay close to normal in all three reactor cooling faults, and most of the evidence is in the cooling-water flow command. A near-normal outlet temperature therefore does not rule out a cooling-water temperature fault.
+  * Reactor Cooling Water Temperature Disturbance (step): the reactor cooling water enters at a higher temperature, reducing the heat it can remove.
+    - Entry point: ReactorTemperature and ReactorCoolingWaterOutletTemperature rise briefly until the controller reacts.
+    - Controller response: ReactorCoolingWaterFlowSetpoint increases to restore heat removal and stays at its new level.
+    - Discriminating evidence: a sustained level shift of ReactorCoolingWaterFlowSetpoint relative to the same-run pre-fault context, with near-normal variability.
+  * Reactor Cooling Water Temperature Variation (random variation): the reactor cooling-water inlet temperature varies randomly and smoothly, taking a new value roughly every 6 to 24 minutes, so several swings fit in one 60-minute window.
+    - Controller response: the controller keeps adjusting ReactorCoolingWaterFlowSetpoint to follow the changing inlet temperature, so the command shows large, smooth swings; ReactorTemperature and ReactorCoolingWaterOutletTemperature show smaller residual swings.
+    - Discriminating evidence: repeated smooth swings of the cooling-water command (high variability with strongly correlated consecutive samples) rather than one sustained shift.
+  * Reactor Cooling Water Valve Sticking (actuator fault): the cooling-water valve holds its position until the controller command has moved away from it by more than a small dead band, then jumps to the command. The cooling-water inlet temperature is unchanged.
+    - Controller response: while the valve is stuck the cooling-water flow does not change, so ReactorTemperature drifts and the controller keeps moving ReactorCoolingWaterFlowSetpoint in one direction; when the dead band is exceeded the flow changes abruptly, the temperature reverses, and the command moves back. This repeats as a limit cycle.
+    - Discriminating evidence: the command ramps back and forth while ReactorTemperature and ReactorCoolingWaterOutletTemperature change in steps or sawtooth-like patterns rather than smoothly. Both this fault and the cooling-water temperature variation increase the variability of the command, so window statistics alone may not separate them.
+
+  ### F. Condenser Cooling Disturbances
+  The condenser cooling-water inlet temperature is not measured. Condensation depends on the cooling-water inlet temperature and flow, and the controller adjusts CondenserCoolingWaterFlowSetpoint to restore condensation. SeparatorCoolingWaterOutletTemperature is the cooling water leaving the condenser, directly downstream of the disturbed inlet.
+  * Condenser Cooling Water Temperature Disturbance (step): the condenser cooling water enters warmer, reducing how much reactor vapor is condensed.
+    - Entry point: SeparatorCoolingWaterOutletTemperature rises, and ProductSeparatorTemperature changes with the condensation.
+    - Controller response: CondenserCoolingWaterFlowSetpoint increases to restore condensation; once it compensates, the separator temperature can return close to normal while the command stays shifted.
+    - Propagation: a changed vapor-liquid split in the separator affects the recycle gas (RecycleFlow, CompressorWork) and the liquid sent to the stripper.
+    - Discriminating evidence: a sustained level shift in the condenser cooling circuit, in particular of its command.
+  * Condenser Cooling Water Temperature Variation (random variation): the condenser cooling-water inlet temperature varies randomly and smoothly, taking a new value roughly every 6 to 24 minutes, so several swings fit in one 60-minute window.
+    - Entry point: the outlet water carries the changing inlet temperature, so SeparatorCoolingWaterOutletTemperature itself fluctuates, and ProductSeparatorTemperature swings with the changing condensation.
+    - Controller response: CondenserCoolingWaterFlowSetpoint keeps correcting the condensation.
+    - Propagation: the separator liquid carries the temperature swings into the stripper, and the recycle gas carries them to the reactor and the gas-loop pressures.
+    - Discriminating evidence: increased fluctuation in the condenser cooling circuit, including its outlet temperature, rather than a sustained shift.
+
+  ### G. Reaction Kinetics Disturbance
+  * Reaction Kinetics Disturbance (slow drift): the intrinsic reaction rates drift slowly, over 1 to 3 hours, so conversion, heat release, and the amount of gas consumed by the reactions change gradually; within one window this appears as a drift.
+    - Entry point: the changed gas consumption changes the gas inventory of the loop, so ReactorPressure, ProductSeparatorPressure, and StripperPressure drift together, and the compressor, recycle, and purge follow.
+    - Controller response: the reactor temperature controller adjusts ReactorCoolingWaterFlowSetpoint to the changed heat release and holds ReactorTemperature near its setpoint.
+    - Propagation: if the rates of the reactions producing G and H drift differently, the G and H compositions in the purge and product change; the changed vapor load reaches the condenser and separator, and the stripper follows.
+    - Discriminating evidence: a slow, broad drift of the gas-loop pressures and the reaction-related analyzers, without a clear originating feed flow, feed composition, or cooling-water inlet.
+
+  ## 5. Diagnosis Rule
+  This config sets dataset_options.enable_fault_grouping = false.
+  The final submit_diagnosis tool expects exactly one supported diagnosis label.
+  For this prompt, reason in terms of Normal and the supported diagnosis labels described above.
+
+  ## 6. Tool Interpretation Guidelines
+  * Autoencoder residuals show anomaly strength and which sensors deviate from learned normal patterns. They do not directly tell you physical direction.
+  * Autoencoder severity ratios are relative to each signal's normal spread. Tightly controlled loops, such as the stripper temperature, show large ratios for small changes, so the residual ranking shows where the window is unusual, not where the disturbance entered.
+  * Statistics are your main directional evidence. Use them to decide whether a pressure, temperature, level, flow, or manipulated variable is moving in a meaningful way.
+  * Correlation is secondary evidence. Do not diagnose a fault from Correlation alone.
+  * Manipulated variables are controller responses. A large change in ReactorCoolingWaterFlowSetpoint or CondenserCoolingWaterFlowSetpoint does not by itself prove the root cause.
+  * Analyzer variables are useful confirmation signals, but they are slower and should not override strong process-variable evidence.
+  * Some disturbances share the same subsystem but differ in whether they look like a stable mean shift or a noisier fluctuating change. Use noise and stability only as supporting evidence, not as the whole diagnosis.
+  * Reactor Cooling Water Valve Sticking is an actuator fault. Look for abnormal manipulated-variable behavior together with the related reactor-side thermal subsystem response.
+  * Reaction Kinetics Disturbance is a slow drift. Do not mistake a broad gradual kinetics change for a pure feed or utility disturbance.
+
+  ## 7. Single-Pass Diagnosis
+  All diagnostic tools have already been run in a fixed order, and their outputs are appended below as precomputed diagnostic evidence.
+  Use the tool tags as structured guidance, not as ground truth by themselves.
+  Review the evidence in this order:
+  1. Autoencoder residuals: determine whether the window is abnormal and which process, analyzer, or control signals deviate.
+  2. Statistics: establish the direction, severity, noise, and same-run pre-fault change of the leading signals.
+  3. Temporal signatures: compare all seven family reports. The families map to the diagnoses as follows: `normal` -> Normal; `upstream_composition` -> A/C Feed Ratio Disturbance, B Composition Disturbance, Stream-4 Feed Composition Variation; `feed_thermal` -> C Feed Temperature Variation; `feed_availability` -> A Feed Loss Disturbance, C Header Pressure / Availability Disturbance; `reactor_cooling` -> Reactor Cooling Water Temperature Disturbance, Reactor Cooling Water Temperature Variation, Reactor Cooling Water Valve Sticking; `condenser_cooling` -> Condenser Cooling Water Temperature Disturbance, Condenser Cooling Water Temperature Variation; `kinetics` -> Reaction Kinetics Disturbance. Use them comparatively to identify the best-supported subsystem and disturbance shape.
+  4. Correlations: use structural coupling changes only as secondary confirmation.
+  5. Submit exactly one supported diagnosis label with concise evidence. Do not request or call diagnostic tools; only call submit_diagnosis.
+
+# Tools configuration
+tools:
+  tool_correlations:
+    enable: true
+    tool: TepCorrelationTool
+    name: "get_sensors_correlations"
+    description: >
+      Computes the Pearson correlation matrix for the current TEP window and flags severe coupling changes compared to a Normal training baseline.
+      Recommended usage: Use this to confirm structural changes between feed, reactor, separator, stripper, and recycle variables.
+      Note: Use this as secondary evidence to confirm hypotheses generated by the Autoencoder and Statistics tools.
+    config:
+      safety_factor: 1.0
+      match_operating_conditions: false
+      signals:
+        - AFeed
+        - DFeed
+        - AAndCFeed
+        - ReactorPressure
+        - ReactorTemperature
+        - ProductSeparatorPressure
+        - ProductSeparatorTemperature
+        - StripperPressure
+        - StripperTemperature
+        - RecycleFlow
+        - PurgeRate
+        - CompressorWork
+
+  tool_statistics:
+    enable: true
+    tool: TepStatisticsTool
+    name: "get_sensors_statistics"
+    description: >
+      Calculates the mean, standard deviation, and Z-score for TEP process, analyzer, and manipulated variables in the current window relative to a Normal training baseline.
+      Recommended usage: Call this after the Autoencoder. Use the Z-scores and same-run pre-fault deltas to determine the direction and severity of the disturbance, including how the control system is reacting.
+      Pay close attention to [NORMAL MEAN] vs [SEVERE INCREASE/DECREASE] and [EXTREME NOISE].
+    config:
+      name: Sensors Statistics
+      statistics: mean_std
+      match_operating_conditions: false
+      include_context_delta: true
+      signals:
+        - AFeed
+        - DFeed
+        - EFeed
+        - AAndCFeed
+        - RecycleFlow
+        - ReactorFeedRate
+        - ReactorPressure
+        - ReactorLevel
+        - ReactorTemperature
+        - ProductSeparatorTemperature
+        - ProductSeparatorPressure
+        - ProductSeparatorLevel
+        - StripperTemperature
+        - StripperPressure
+        - StripperLevel
+        - PurgeRate
+        - CompressorWork
+        - ReactorFeedAComposition
+        - ReactorFeedBComposition
+        - ReactorFeedCComposition
+        - ReactorFeedDComposition
+        - ReactorFeedEComposition
+        - ReactorFeedFComposition
+        - PurgeAComposition
+        - PurgeBComposition
+        - PurgeCComposition
+        - PurgeDComposition
+        - PurgeEComposition
+        - PurgeFComposition
+        - PurgeGComposition
+        - PurgeHComposition
+        - ProductDComposition
+        - ProductEComposition
+        - ProductFComposition
+        - ProductGComposition
+        - ProductHComposition
+        - DFeedFlowSetpoint
+        - EFeedFlowSetpoint
+        - AFeedFlowSetpoint
+        - AAndCFeedFlowSetpoint
+        - CompressorRecycleValve
+        - PurgeValve
+        - ProductSeparatorPotLiquidFlowCommand
+        - StripperLiquidProductFlowCommand
+        - StripperSteamValve
+        - ReactorCoolingWaterOutletTemperature
+        - SeparatorCoolingWaterOutletTemperature
+        - ReactorCoolingWaterFlowSetpoint
+        - CondenserCoolingWaterFlowSetpoint
+      units:
+        - kscmh
+        - kg/h
+        - kg/h
+        - kscmh
+        - kscmh
+        - kscmh
+        - kPa gauge
+        - "%"
+        - degC
+        - degC
+        - kPa gauge
+        - "%"
+        - degC
+        - kPa gauge
+        - "%"
+        - kscmh
+        - kW
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - mol%
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - "%"
+        - degC
+        - degC
+        - "%"
+        - "%"
+
+  tool_temporal_signatures:
+    enable: true
+    tool: TepTemporalSignatureTool
+    name: "get_temporal_signatures"
+    description: >
+      Computes family-specific temporal signatures for the current TEP window relative to a Normal training baseline.
+      Recommended usage: Call this after the Autoencoder and Statistics tools, once you have identified the most likely hidden family.
+      Use it to distinguish steady shifts, noisy composition variation, thermal propagation, and valve-sticking or persistent control-response patterns.
+      Supported families: normal, upstream_composition, feed_thermal, feed_availability, reactor_cooling, condenser_cooling, kinetics.
+    config:
+      name: Temporal Signatures
+      top_k: 8
+      include_context_delta: true
+
+  tool_residuals:
+    enable: true
+    tool: TepResidualTool
+    name: "get_sensors_residuals"
+    description: >
+      Returns the normalized MSE reconstruction errors for TEP process, analyzer, and manipulated variables from an autoencoder pretrained on normal data.
+      It can be used to detect severe disturbances and identify which sensors or control variables deviate from learned normal patterns.
+      It cannot directly infer physical direction; use Statistics for that.
+    config:
+      model: "Conv1DAutoencoder"
+      checkpoint: "./agentic_rca/checkpoints/Conv1DAutoencoder_TEP.pth"
+      safety_factor: 1.0
+      match_operating_conditions: false
+      num_setpoints: 0
+      signals:
+        - AFeed
+        - DFeed
+        - EFeed
+        - AAndCFeed
+        - RecycleFlow
+        - ReactorFeedRate
+        - ReactorPressure
+        - ReactorLevel
+        - ReactorTemperature
+        - PurgeRate
+        - ProductSeparatorTemperature
+        - ProductSeparatorLevel
+        - ProductSeparatorPressure
+        - ProductSeparatorUnderflow
+        - StripperLevel
+        - StripperPressure
+        - StripperUnderflow
+        - StripperTemperature
+        - StripperSteamFlow
+        - CompressorWork
+        - ReactorCoolingWaterOutletTemperature
+        - SeparatorCoolingWaterOutletTemperature
+        - ReactorFeedAComposition
+        - ReactorFeedBComposition
+        - ReactorFeedCComposition
+        - ReactorFeedDComposition
+        - ReactorFeedEComposition
+        - ReactorFeedFComposition
+        - PurgeAComposition
+        - PurgeBComposition
+        - PurgeCComposition
+        - PurgeDComposition
+        - PurgeEComposition
+        - PurgeFComposition
+        - PurgeGComposition
+        - PurgeHComposition
+        - ProductDComposition
+        - ProductEComposition
+        - ProductFComposition
+        - ProductGComposition
+        - ProductHComposition
+        - DFeedFlowSetpoint
+        - EFeedFlowSetpoint
+        - AFeedFlowSetpoint
+        - AAndCFeedFlowSetpoint
+        - CompressorRecycleValve
+        - PurgeValve
+        - ProductSeparatorPotLiquidFlowCommand
+        - StripperLiquidProductFlowCommand
+        - StripperSteamValve
+        - ReactorCoolingWaterFlowSetpoint
+        - CondenserCoolingWaterFlowSetpoint

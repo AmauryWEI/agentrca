@@ -1,0 +1,57 @@
+[project]
+name = "agentic-rca"
+version = "0.2.0"
+description = "AgentRCA: Agentic Root Cause Analysis through Evidence-Grounded Reasoning without Fault Samples"
+readme = "README.md"
+license-files = ["LICENSE"]
+authors = [{name = "Amaury Wei"}, {name = "Olga Fink"}]
+requires-python = ">=3.11"
+dependencies = [
+    "h5py>=3.15.1",
+    "matplotlib>=3.10.8",
+    "numpy<=2.4.2",
+    "openai>=2.20.0",
+    "pandas<=2.3.3",
+    "pyarrow>=20.0.0",
+    "pydantic>=2.12.5",
+    "pyyaml>=6.0.3",
+    "rich>=14.3.3",
+    "scikit-learn>=1.7.2",
+    "scipy>=1.17.0",
+    "seaborn>=0.13.2",
+    "torch>=2.10.0",
+    "tqdm>=4.67.3",
+    "sktime>=0.40.1",
+    "numba>=0.65.1",
+]
+
+[project.urls]
+Repository = "https://github.com/AmauryWEI/agentrca"
+Homepage = "https://amaurywei.github.io/agentrca/"
+Paper = "https://arxiv.org/abs/2607.22385"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agentic_rca"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["agentic_rca*"]
+exclude = ["data"]
+
+[tool.uv]
+package = true
+
+[dependency-groups]
+dev = [
+    "lightgbm>=4.6.0",
+    "pyreadr>=0.5.4",
+]
+
+[project.scripts]
+run-rca = "agentic_rca.scripts.run:main"
+run-rca-batch = "agentic_rca.scripts.run_batch:main"
+run-evidence-swap = "agentic_rca.scripts.run_evidence_swap:main"
+preprocess-tep = "agentic_rca.scripts.preprocess_tep_dataset:main"
+train-ae-classifier = "agentic_rca.scripts.train_ae_classifier:cli_main"
+train-lightgbm = "agentic_rca.scripts.train_lightgbm:cli_main"
+train-minirocket = "agentic_rca.scripts.train_minirocket:cli_main"

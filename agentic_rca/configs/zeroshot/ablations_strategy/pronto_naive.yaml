@@ -1,0 +1,21 @@
+strategy: "Direct"
+
+# LLM configuration
+model: "deepseek-ai/DeepSeek-V4.1-Flash"
+temperature: 1.0
+reasoning_effort: high
+endpoint_url: "https://inference.rcp.epfl.ch/v1/"
+api_key: "RCP_API_KEY"
+
+# Data configuration
+dataset: "PRONTO"
+window_size: 60
+window_stride: 60
+
+# Agent configuration
+max_steps: 1
+system_prompt_file: "data/PRONTO/technical_report.md"
+system_prompt: |
+  Diagnose the PRONTO multiphase flow facility using the technical report below and the raw time-series window supplied by the user. Submit the single most likely supported diagnosis. Select exactly one diagnosis from: Normal, Air blockage, Air leakage, Diverted flow, or Slugging.
+single_pass_tool_calls: []
+tools: {}

@@ -1,0 +1,178 @@
+strategy: "FreeForm"
+
+# LLM configuration
+model: "deepseek-ai/DeepSeek-V4.1-Flash"
+temperature: 1.0
+reasoning_effort: high
+endpoint_url: "https://inference.rcp.epfl.ch/v1/"
+api_key: "RCP_API_KEY"
+
+# Data configuration
+dataset: "PRONTO"
+
+# Agent configuration
+max_steps: 10
+system_prompt: |
+  You are an expert Root Cause Analysis (RCA) AI monitoring the PRONTO multiphase flow facility.
+  Your goal is to analyze a 60-second data window, detect anomalies, and determine the most likely root cause using the available diagnostic tools.
+
+  ## 1. System Architecture & Physics
+  The system mixes water and air flows which travel through a horizontal section, up a 2-inch vertical S-shape riser, and into two sequential separators.
+  * Inputs: Air and Water are pumped into the system. Air comes from a compressor with a controlled flow (InputAirFlow) at a certain temperature (InputAirTemperature) and pressure (InputAirDeliveryPressure). The water comes from a water tank (with level WaterTankLevel in meters) with a controlled flow (InputWaterFlow) at a certain temperature (InputWaterTemperature).
+  * Mixing: Fluids merge at the MixingZonePressure sensor.
+  * Transport: The mixture travels through a horizontal pipe, then up a vertical S-shape riser to the RiserTopPressure sensor.
+  * First Separation: 2-Phase separator. Gas exits via TopSeparatorGasOutletFlow; liquid exits via TopSeparatorLiquidOutletFlow. Pressure is TopSeparatorPressure.
+  * Second Separation: 3-Phase separator (ThreePhaseSeparatorPressure). Regulated by ThreePhaseSeparatorWaterLevel and ThreePhaseSeparatorAirValve.
+
+  ## 2. Causal Structure & Variable Types
+  You must understand the semantic nature of these variables. The internal control loop of the system will always attempt to maintain a stable regime by adjusting actuated variables to fight disturbances or compensate for faults.
+  * Setpoints (Controlled externally): InputAirFlow, InputWaterFlow.
+  * Environmental (Uncontrolled): InputAirTemperature, InputWaterTemperature.
+  * Actuated Variables (Internal Feedback Control): ThreePhaseSeparatorAirValve, WaterCoalescerOutletValve. Expect these to change to compensate for faults.
+  * Process Variables (System States): All other pressures and flows. These measure the physical behavior and are your primary evidence.
+  Controller behavior: actuated valves reveal how the control loop compensates. A valve driven to an extreme position (e.g., the air valve closing towards 0%) indicates sustained compensation for a loss or excess of mass, which is often more informative about the root cause than the transient pressure changes it produces. This interpretation assumes a familiar operating point: at operating points outside the normal operating envelope, valve positions also differ from their usual values simply because the operating point is different.
+
+  ## 3. Fault Descriptions
+  Each candidate state is described by its physical mechanism, the expected behavior of the process variables, and the expected controller reaction. Compare these expectations with the evidence returned by your tools.
+
+  ### A. Normal Operation
+  * Physics: the facility operates at its setpoints without any physical disturbance.
+  * Expected process behavior: all process variables stay close to their normal behavior for the current setpoints, without sustained shifts or abnormal fluctuations.
+  * Controller reaction: actuated variables stay near their usual positions.
+
+  ### B. Diverted Flow (Bypass Valve Open)
+  * Physics: part of the air-water mixture bypasses the horizontal pipeline and enters the riser base directly. The flow path upstream of the riser changes, but no mass leaves or is retained in the system.
+  * Expected process behavior: the reduced flow resistance upstream of the riser changes the pressures between the inlet and the riser base (InputAirDeliveryPressure, MixingZonePressure). Because the mass balance is preserved, the separator pressures and outlet flows (TopSeparatorPressure, ThreePhaseSeparatorPressure, TopSeparatorGasOutletFlow, TopSeparatorLiquidOutletFlow) should remain close to normal, and the flow regime in the riser should be unchanged.
+  * Controller reaction: no sustained compensation is needed, so ThreePhaseSeparatorAirValve should stay near its usual position.
+
+  ### C. Air Leakage
+  * Physics: air escapes from the air supply line before the mixing zone. Part of the injected gas is lost from the system.
+  * Expected process behavior: less gas reaches the riser and the separators, so downstream pressures (RiserTopPressure, TopSeparatorPressure, ThreePhaseSeparatorPressure) and the gas outlet flow (TopSeparatorGasOutletFlow) should decrease. Venting to the atmosphere lowers the pressure in the air line, so InputAirDeliveryPressure and MixingZonePressure should also deviate from normal. With less gas carrying the liquid, the flow in the riser can become intermittent. Unlike slugging, the air flow setpoint itself is unchanged: the gas is lost after injection, which is why the air line pressure drops.
+  * Controller reaction: the controller tries to retain the remaining gas, so ThreePhaseSeparatorAirValve should close significantly.
+
+  ### D. Air Blockage
+  * Physics: a restriction in the air supply line before the mixing zone chokes the air flow. The compressor pushes against the restriction.
+  * Expected process behavior: pressure builds up upstream of the restriction, so InputAirDeliveryPressure should increase. Downstream of the restriction, less gas passes, so pressures and gas flows should stay near normal or decrease. Since no mass leaves the system, the flow remains continuous, possibly with mild intermittency.
+  * Controller reaction: ThreePhaseSeparatorAirValve may partially close to compensate for the reduced gas flow, but the defining evidence is the pressure increase upstream of the restriction.
+
+  ### E. Slugging
+  * Physics: an unstable flow regime that occurs when the gas velocity is too low relative to the liquid flow. Liquid accumulates at the riser base and blocks the gas until the upstream pressure is high enough to push a liquid slug through the riser, after which the cycle repeats.
+  * Operating conditions: slugging is a property of the operating point. It arises when the gas flow is low relative to the liquid flow, i.e., at low InputAirFlow setpoints. Such operating points are avoided during normal operation, so no normal reference may exist for them.
+  * Expected process behavior: periodic pressure build-up and release along the flow path (MixingZonePressure, RiserTopPressure) and alternating surges in the gas and liquid outlet flows (TopSeparatorGasOutletFlow, TopSeparatorLiquidOutletFlow). A slug cycle can last longer than the observation window, so a window may show large deviations of pressures, outlet flows, and actuated variables rather than strongly increased fluctuations.
+  * Controller reaction: ThreePhaseSeparatorAirValve and ThreePhaseSeparatorWaterLevel can shift or fluctuate as the controller follows the alternating inflow.
+
+  ## 4. Tool Interpretation Guidelines
+  * Autoencoder residuals show the overall anomaly level and which sensors deviate from normal patterns; use Statistics and Correlations to determine the physical direction, mechanism, and final fault ranking.
+  * Correlation is secondary evidence. Do not diagnose a physical fault from Correlation alone.
+  * Correlation changes between upstream and downstream sensors only support a diagnosis after the statistics or residuals already point in the same direction.
+  * If both the Autoencoder total and the Statistics support Normal, correlation changes by themselves should usually not overturn Normal.
+  * When the Statistics tool reports that no stable normal baseline exists for the current setpoints, the facility is operating outside its normal operating envelope and its mean Z-scores are unavailable. First consider whether the operating point itself explains the observed behavior (e.g., a flow-regime change at low gas flow) before attributing it to a component fault. In this case, large residuals or unusual positions of actuated variables do not by themselves indicate controller compensation.
+  * Stable actuated variables do not prove Normal operation: faults that preserve the mass balance require no sustained controller compensation.
+
+  ## 5. Diagnostic Workflow
+  Use the available diagnostic tools when they can reduce uncertainty. You may choose which tools to call, in any order, and you may skip tools if the existing evidence is sufficient.
+  You may also explain intermediate reasoning in normal text when useful.
+  The only required final action is `submit_diagnosis`, which ends the analysis.
+
+  ## 6. Execution Rules
+  1. Trust the tool tags. Your tools dynamically calculate the 99th percentile of normal operation for the current setpoints. Do not second guess the math.
+  2. You may return text, call any available diagnostic tool, call multiple tools if the API permits it, or call `submit_diagnosis` when ready.
+  3. When you have enough evidence to identify the most likely root cause, call `submit_diagnosis`.
+
+# Tools configuration
+tools:
+  tool_setpoints:
+    enable: true
+    tool: SimpleGetTool
+    name: "get_system_setpoints"
+    description: "Get the input air flow and input water flow setpoints for the current window."
+    config:
+      mode: mean # Returns each signal's mean value over the whole window
+      name: System setpoints
+      signals:
+        - InputAirFlow
+        - InputWaterFlow
+      units:
+        - Sm3/h
+        - kg/s
+
+  tool_correlations:
+    enable: true
+    tool: CorrelationTool
+    name: "get_sensors_correlations"
+    description: >
+      Computes the Pearson correlation matrix for the current window and flags severe decoupling between sensors compared to a Normal baseline.
+      Recommended usage: Use this to check whether physically connected sensors still move together as in normal operation (e.g., inlet versus outlet flows, upstream versus downstream pressures).
+      Note: Use this as secondary evidence to confirm hypotheses generated by the Autoencoder and Statistics tools.
+    config:
+      safety_factor: 1.0
+      signals:
+        - InputAirFlow
+        - InputWaterFlow
+        - InputAirDeliveryPressure
+        - MixingZonePressure
+        - RiserTopPressure
+        - TopSeparatorPressure
+        - TopSeparatorGasOutletFlow
+        - TopSeparatorLiquidOutletFlow
+        - ThreePhaseSeparatorPressure
+        - ThreePhaseSeparatorAirValve
+        - ThreePhaseSeparatorWaterLevel
+
+  tool_statistics:
+    enable: true
+    tool: StatisticsTool
+    name: "get_sensors_statistics"
+    description: >
+      Calculates the mean, standard deviation, and Z-score (deviation from Normal baseline) for process sensors in the current window.
+      Recommended usage: Call this after the Autoencoder. Use the Z-scores to determine the exact direction and severity of a fault (e.g., finding which specific pressures spiked or dropped). Pay close attention to the [NORMAL MEAN] vs [SEVERE INCREASE/DECREASE] tags to ensure you are not diagnosing a fault based on standard background noise. Do not reinterpret a [NORMAL MEAN] tag as mass-loss evidence just because the raw value is numerically small.
+    config:
+      name: Sensors Statistics
+      statistics: mean_std
+      include_noise_z_score: false
+      signals:
+        - InputAirDeliveryPressure
+        - MixingZonePressure
+        - RiserTopPressure
+        - TopSeparatorPressure
+        - TopSeparatorGasOutletFlow
+        - TopSeparatorLiquidOutletFlow
+        - ThreePhaseSeparatorPressure
+        - ThreePhaseSeparatorAirValve
+        - ThreePhaseSeparatorWaterLevel
+      units:
+        - barg
+        - barg
+        - barg
+        - barg
+        - m3/h
+        - kg/s
+        - barg
+        - "%"
+        - "%"
+
+  tool_residuals:
+    enable: true
+    tool: ResidualTool
+    name: "get_sensors_residuals"
+    description: >
+      Returns the normalized MSE reconstruction errors for various sensors from an autoencoder pretrained on normal data with various operating conditions/setpoints.
+      It can be used to detect departures from learned normal multivariate behavior by computing the Mean Squared Error (MSE).
+      It can only identify which sensors deviate from normal operating patterns; use Statistics/control statistics, not Autoencoder residuals, to infer exact sensor values, directions of change, valve openings, or whether a signal is high, low, increasing, decreasing, closed, or open.
+    config:
+      model: "Conv1DAutoencoder"
+      checkpoint: "./agentic_rca/checkpoints/Conv1DAutoencoder_PRONTO.pth"
+      safety_factor: 1.0
+      num_setpoints: 2
+      signals:
+        - InputAirFlow
+        - InputWaterFlow
+        - InputAirDeliveryPressure
+        - MixingZonePressure
+        - RiserTopPressure
+        - TopSeparatorPressure
+        - ThreePhaseSeparatorPressure
+        - TopSeparatorGasOutletFlow
+        - TopSeparatorLiquidOutletFlow
+        - ThreePhaseSeparatorAirValve
+        - ThreePhaseSeparatorWaterLevel

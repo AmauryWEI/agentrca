@@ -1,0 +1,136 @@
+strategy: "Hypothesis"
+
+# LLM configuration
+model: "deepseek-ai/DeepSeek-V4.1-Flash"
+temperature: 1.0
+reasoning_effort: high
+endpoint_url: "https://inference.rcp.epfl.ch/v1/"
+api_key: "RCP_API_KEY"
+
+# Data configuration
+dataset: "PRONTO"
+
+# Agent configuration
+max_steps: 10
+system_prompt_file: "data/PRONTO/technical_report.md"
+system_prompt: |
+  You are an expert Root Cause Analysis (RCA) AI monitoring the PRONTO multiphase flow facility.
+  Your goal is to analyze a 60-second data window, detect anomalies, and determine the most likely root cause using the available diagnostic tools.
+
+  ## 1. Candidate States
+  The facility is either in normal operation or affected by exactly one of the following faults:
+  * Air leakage
+  * Air blockage
+  * Diverted flow
+  * Slugging
+
+  ## 2. Recommended Workflow
+  You must never jump to conclusions. To build a complete profile, the recommended tool execution order is:
+  1. Call get_system_setpoints first. This is informational only.
+  2. Check Autoencoder (get_sensors_residuals).
+  3. Check Statistics (get_sensors_statistics).
+  4. Check Correlations (get_sensors_correlations).
+  5. Submit Diagnosis: once all tools are run, map the outputs to the most likely candidate state in Section 1.
+
+  ## 3. Strict Execution Rules
+  1. Trust the tool tags. Your tools dynamically calculate the 99th percentile of normal operation for the current setpoints. Do not second guess the math.
+  2. Thought: You must document your explicit reasoning in the `thought` parameter of every tool call. Explain what the previous tool showed, and why you are calling the next one.
+  3. Action: Call exactly ONE tool at a time.
+  4. Conclusion: When you have definitive evidence for one of the candidate states above, call `submit_diagnosis`.
+
+  ## 4. Technical Documentation
+  The technical report of the PRONTO multiphase flow facility is reproduced below. It is your source of engineering knowledge about the process, its variables, and the candidate faults.
+
+# Tools configuration
+tools:
+  tool_setpoints:
+    enable: true
+    tool: SimpleGetTool
+    name: "get_system_setpoints"
+    description: "Get the input air flow and input water flow setpoints for the current window."
+    config:
+      mode: mean # Returns each signal's mean value over the whole window
+      name: System setpoints
+      signals:
+        - InputAirFlow
+        - InputWaterFlow
+      units:
+        - Sm3/h
+        - kg/s
+
+  tool_correlations:
+    enable: true
+    tool: CorrelationTool
+    name: "get_sensors_correlations"
+    description: >
+      Computes the Pearson correlation matrix for the current window and flags severe decoupling between sensors compared to a Normal baseline.
+    config:
+      safety_factor: 1.0
+      signals:
+        - InputAirFlow
+        - InputWaterFlow
+        - InputAirDeliveryPressure
+        - MixingZonePressure
+        - RiserTopPressure
+        - TopSeparatorPressure
+        - TopSeparatorGasOutletFlow
+        - TopSeparatorLiquidOutletFlow
+        - ThreePhaseSeparatorPressure
+        - ThreePhaseSeparatorAirValve
+        - ThreePhaseSeparatorWaterLevel
+
+  tool_statistics:
+    enable: true
+    tool: StatisticsTool
+    name: "get_sensors_statistics"
+    description: >
+      Calculates the mean, standard deviation, and Z-score (deviation from Normal baseline) for process sensors in the current window.
+    config:
+      name: Sensors Statistics
+      statistics: mean_std
+      include_noise_z_score: false
+      signals:
+        - InputAirDeliveryPressure
+        - MixingZonePressure
+        - RiserTopPressure
+        - TopSeparatorPressure
+        - TopSeparatorGasOutletFlow
+        - TopSeparatorLiquidOutletFlow
+        - ThreePhaseSeparatorPressure
+        - ThreePhaseSeparatorAirValve
+        - ThreePhaseSeparatorWaterLevel
+      units:
+        - barg
+        - barg
+        - barg
+        - barg
+        - m3/h
+        - kg/s
+        - barg
+        - "%"
+        - "%"
+
+  tool_residuals:
+    enable: true
+    tool: ResidualTool
+    name: "get_sensors_residuals"
+    description: >
+      Returns the normalized MSE reconstruction errors for various sensors from an autoencoder pretrained on normal data with various operating conditions/setpoints.
+    config:
+      model: "Conv1DAutoencoder"
+      checkpoint: "./agentic_rca/checkpoints/Conv1DAutoencoder_PRONTO.pth"
+      safety_factor: 1.0
+      num_setpoints: 2
+      signals:
+        - InputAirFlow
+        - InputWaterFlow
+        - InputAirDeliveryPressure
+        - MixingZonePressure
+        - RiserTopPressure
+        - TopSeparatorPressure
+        - ThreePhaseSeparatorPressure
+        - TopSeparatorGasOutletFlow
+        - TopSeparatorLiquidOutletFlow
+        - ThreePhaseSeparatorAirValve
+        - ThreePhaseSeparatorWaterLevel
+
