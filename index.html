@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Only this site's own files may load. The hash allows the inline theme script below;
+       recompute it (sha256, base64) if that script changes. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-gPfoQhfp3H/jQDe158PCkI/rjaUVUMFyS+QMw3jDxOw='; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>AgentRCA: Agentic Root Cause Analysis through Evidence-Grounded Reasoning without Fault Samples</title>
+  <meta name="description" content="AgentRCA diagnoses the physical root cause of industrial faults without labeled fault data, by combining a normal-operation digital twin, quantitative diagnostic tools and a tool-augmented LLM agent that reasons over engineering knowledge.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fbfaf8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0e17" media="(prefers-color-scheme: dark)">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AgentRCA: Agentic Root Cause Analysis without Fault Samples">
+  <meta property="og:description" content="Evidence-grounded industrial fault diagnosis from normal-operation data, diagnostic tools and engineering knowledge, with traceable reasoning.">
+  <meta property="og:url" content="https://amaurywei.github.io/agentrca/">
+  <meta property="og:image" content="https://amaurywei.github.io/agentrca/static/img/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" href="static/img/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="static/css/style.css?v=18">
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="AgentRCA, back to top">
+      <img src="static/img/favicon.svg" alt="" width="22" height="22"><span class="ar">AgentRCA</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#overview">Overview</a>
+      <a href="#method">Method</a>
+      <a href="#results">Results</a>
+      <a href="#traces">Traces</a>
+      <a href="#analysis">Analysis</a>
+      <a href="#citation">Citation</a>
+    </nav>
+    <button class="to-top" id="toTop" type="button" aria-label="Back to top" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+    </button>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- ============ HERO ============ -->
+  <section class="hero">
+    <div class="wrap narrow center">
+      <h1><span class="wordmark">AgentRCA</span><span class="subtitle">Agentic Root Cause Analysis through Evidence-Grounded Reasoning without Fault Samples</span></h1>
+      <p class="eyebrow">Zero-shot industrial fault diagnosis</p>
+
+      <p class="authors">
+        <a href="https://scholar.google.com/citations?user=mSvGsL0AAAAJ" target="_blank" rel="noopener">Amaury Wei</a>
+        <span class="author"><a href="https://scholar.google.com/citations?user=eAcIoUgAAAAJ" target="_blank" rel="noopener">Olga Fink</a><svg class="corr" viewBox="0 0 24 24" role="img" aria-label="corresponding author"><title>Corresponding author</title><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7.5 8 6 8-6"/></svg></span>
+      </p>
+      <p class="affil">IMOS laboratory, EPFL (Switzerland)</p>
+      <p class="corr-note"><svg class="corr" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7.5 8 6 8-6"/></svg>Corresponding author</p>
+
+      <div class="buttons">
+        <a class="btn primary" href="https://arxiv.org/abs/2607.22385" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>arXiv
+        </a>
+        <a class="btn" href="https://arxiv.org/pdf/2607.22385" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>PDF
+        </a>
+        <a class="btn" href="https://github.com/AmauryWEI/agentrca" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>Code
+        </a>
+        <a class="btn" href="#citation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h4v4H8a1 1 0 0 0-1 1v5M13 7h4v4h-3a1 1 0 0 0-1 1v5"/></svg>BibTeX
+        </a>
+      </div>
+    </div>
+
+    <div class="wrap wide teaser">
+      <figure class="fig paper scroll">
+      <a class="zoom" href="static/img/fig/framework.webp" target="_blank" rel="noopener"><img src="static/img/fig/framework.webp" alt="AgentRCA architecture: (A) a digital twin of normal operation built offline from normal data only, grouped by operating regime, with an autoencoder; (B) diagnostic tools that quantify deviations of a test window from its matched regime: autoencoder residuals, statistical shifts, correlation changes, temporal signatures and optional technical documentation; (C) an online diagnostic loop in which an LLM agent with engineering knowledge selects tools, analyzes evidence and updates hypotheses until it returns a ranked diagnosis with its reasoning trace." width="2443" height="1012" loading="eager"></a>
+      </figure>
+      <p class="fig-hint">Swipe to see the full diagram →</p>
+      <p class="fig-caption"><span class="ar">AgentRCA</span> learns only what <em>normal</em> operation looks like. At diagnosis time, an LLM agent queries diagnostic tools for quantitative evidence and weighs it against engineering descriptions of the candidate faults, returning a ranked diagnosis with a traceable justification.</p>
+    </div>
+  </section>
+
+  <!-- ============ OVERVIEW ============ -->
+  <section id="overview" class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Overview</h2>
+        <p class="lede">Plants record years of <strong>normal</strong> operation but very few <strong>faults</strong>. <span class="ar">AgentRCA</span> diagnoses the physical root cause of a fault the way a maintenance engineer would: by testing hypotheses against evidence, without ever seeing a labeled fault example.</p>
+      </div>
+
+      <div class="cards">
+        <article class="card">
+          <div class="card-head">
+            <div class="card-icon c1" aria-hidden="true">
+              <!-- a signal inside its normal band -->
+              <svg viewBox="0 0 24 24"><path d="M2.5 8.5h19M2.5 15.5h19" stroke-dasharray="2 2"/><path d="M2.5 9h19v6h-19z" class="fill" stroke="none"/><path d="M3 12.5c2-2 3 1.5 5 0s3-2 5 0 3 1.5 5-.5 2-1 3 0"/></svg>
+            </div>
+            <h3>No fault samples</h3>
+          </div>
+          <p>A data-driven digital twin is learned from normal-operation data only. Faults are described in natural language, the way engineers already document them.</p>
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <div class="card-icon c2" aria-hidden="true">
+              <!-- bar chart with magnifier: quantitative evidence -->
+              <svg viewBox="0 0 24 24"><path d="M4 20V13M8 20V9M12 20v-5"/><circle cx="16.5" cy="9" r="4" class="fill"/><path d="m19.4 11.9 2.6 2.6"/></svg>
+            </div>
+            <h3>Quantitative evidence</h3>
+          </div>
+          <p>Diagnostic tools measure how a window deviates from its matched normal regime: reconstruction residuals, statistical shifts, correlation changes and temporal signatures.</p>
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <div class="card-icon c4" aria-hidden="true">
+              <!-- ranked list of hypotheses -->
+              <svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h8M9 17.5h5"/><circle cx="4.8" cy="6.5" r="1.8" class="fill"/><circle cx="4.8" cy="12" r="1.8"/><circle cx="4.8" cy="17.5" r="1.8"/></svg>
+            </div>
+            <h3>Traceable diagnoses</h3>
+          </div>
+          <p>An LLM agent iteratively gathers evidence, keeps competing fault hypotheses in play, and returns a ranked diagnosis that cites the evidence behind it.</p>
+        </article>
+      </div>
+
+      <details class="abstract">
+        <summary>Read the full abstract</summary>
+        <p>Diagnosing the root cause of anomalies is essential for safe and reliable industrial operation. Despite extensive sensor instrumentation, identifying abnormal behavior and determining its underlying physical root cause remain challenging. Existing data-driven approaches aim to automate this process, but often provide limited justification for their diagnoses and rely on labeled examples of faulty operation that are scarce in industrial settings. To address this gap, we propose <span class="ar">AgentRCA</span>, an agentic framework for evidence-grounded root cause analysis. <span class="ar">AgentRCA</span> operates without labeled examples of faulty operation, using normal-operation data and natural-language descriptions of candidate fault mechanisms. Rather than learning fault-specific mappings, <span class="ar">AgentRCA</span> performs inference-time reasoning by combining a data-driven digital twin (modeling normal system behavior) with a tool-augmented large language model. The agent evaluates competing physical fault hypotheses using quantitative diagnostic evidence and engineering knowledge, producing ranked diagnoses with traceable, natural-language justifications. Evaluations on a real-world multiphase-flow facility and a large-scale chemical plant demonstrate competitive diagnostic performance when labeled fault data are scarce. Ablation studies highlight the importance of quantitative evidence and structured engineering knowledge. These results establish <span class="ar">AgentRCA</span> as a framework for diagnosing industrial faults from normal-operation data while making the evidence underlying each diagnosis explicit and inspectable.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- ============ METHOD ============ -->
+  <section id="method" class="section alt">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Method</h2>
+        <p class="lede">A digital twin of normal behavior, a set of diagnostic tools, and an LLM agent that reasons over engineering knowledge.</p>
+      </div>
+
+      <ol class="steps flush">
+        <li>
+          <span class="step-num">1</span>
+          <div><h3>Model normal operation</h3><p>Offline, normal windows are grouped into operating regimes by their setpoints. Each regime stores reference statistics, and one autoencoder is trained across all regimes.</p></div>
+        </li>
+        <li>
+          <span class="step-num">2</span>
+          <div><h3>Measure deviations</h3><p>A test window is matched to the regime with the nearest setpoints. Each tool then scores how the window departs from that regime's normal reference.</p></div>
+        </li>
+        <li>
+          <span class="step-num">3</span>
+          <div><h3>Reason over hypotheses</h3><p>The agent selects tools, analyzes the returned evidence and updates a hypothesis table, then ranks all candidate states.</p></div>
+        </li>
+      </ol>
+
+      <figure class="fig paper scroll steps-fig">
+        <a class="zoom" href="static/img/fig/tools.webp" target="_blank" rel="noopener"><img src="static/img/fig/tools.webp" alt="Regime matching to the nearest normal operating regime, the four diagnostic tools with their deviation scores, and an excerpt of a diagnostic trace on the multiphase flow facility." width="2441" height="1171" loading="lazy"></a>
+      </figure>
+      <p class="fig-hint">Swipe to see the full figure →</p>
+      <div class="sub">
+        <div class="sub-head">
+          <h3>Four complementary diagnostic tools</h3>
+          <p>Each tool returns the top-ranked deviations as plain text. The tools characterize <em>how</em> the system deviates.</p>
+        </div>
+
+        <div class="tools">
+          <article class="tool">
+            <h4>Autoencoder residuals</h4>
+            <p class="q">Which sensors look abnormal?</p>
+            <div class="eq"><math><msubsup><mi>s</mi><mi>m</mi><mtext>AE</mtext></msubsup><mo>=</mo><msub><mi>r</mi><mi>m</mi></msub><mo>/</mo><msubsup><mi>q</mi><mrow><mn>0.99</mn><mo>,</mo><mi>m</mi></mrow><mtext>AE</mtext></msubsup></math></div>
+            <p>Reconstruction error per variable, relative to its 99th percentile on normal data. Flags multivariate patterns the twin cannot explain.</p>
+          </article>
+          <article class="tool">
+            <h4>Statistical shifts</h4>
+            <p class="q">In which direction?</p>
+            <div class="eq"><math><msubsup><mi>s</mi><mi>m</mi><mi>μ</mi></msubsup><mo>=</mo><mo>(</mo><msub><mi>𝑥̄</mi><mi>m</mi></msub><mo>−</mo><msubsup><mi>μ</mi><mi>m</mi><mrow><mo>(</mo><msup><mi>ω</mi><mo>∗</mo></msup><mo>)</mo></mrow></msubsup><mo>)</mo><mo>/</mo><msubsup><mi>σ</mi><mi>m</mi><mrow><mo>(</mo><msup><mi>ω</mi><mo>∗</mo></msup><mo>)</mo></mrow></msubsup></math></div>
+            <p>Signed shifts in mean and variance against the matched regime, e.g. a pressure <em>loss</em> versus a pressure <em>increase</em>.</p>
+          </article>
+          <article class="tool">
+            <h4>Correlation changes</h4>
+            <p class="q">Do sensors still move together?</p>
+            <div class="eq"><math><mi mathvariant="normal">Δ</mi><mi>𝐑</mi><mo>=</mo><mover><mi>𝐑</mi><mo>^</mo></mover><mo>−</mo><msup><mi>𝐑</mi><mrow><mo>(</mo><msup><mi>ω</mi><mo>∗</mo></msup><mo>)</mo></mrow></msup></math></div>
+            <p>Broken couplings between variables, e.g. airflow rising without the pressure response normally seen in the system.</p>
+          </article>
+          <article class="tool">
+            <h4>Temporal signatures</h4>
+            <p class="q">How does it evolve over time?</p>
+            <div class="eq"><math><msubsup><mi>s</mi><mrow><mi>m</mi><mo>,</mo><mi>g</mi></mrow><mtext>temp</mtext></msubsup><mo>:</mo><mspace width="0.3em"/><mtext>robust z-score of</mtext><mspace width="0.3em"/><msubsup><mi>ψ</mi><mi>m</mi><mi>g</mi></msubsup></math></div>
+            <p>Range, linear slope and lag-one autocorrelation within the window: steps, drifts, oscillations and transients.</p>
+          </article>
+        </div>
+      </div>
+
+      <div class="sub">
+        <div class="sub-head">
+          <h3>Engineering knowledge in the prompt</h3>
+          <p>The agent receives the kind of knowledge found in system specifications, operating manuals and FMECAs: the physical system context, a description of each candidate fault (mechanism, expected process behavior, controller reaction), guidance for interpreting each tool, and a reasoning protocol. It contains no fault measurements and no learned fault signatures.</p>
+        </div>
+        <figure class="fig paper scroll">
+          <a class="zoom" href="static/img/fig/prompt.webp" target="_blank" rel="noopener"><img src="static/img/fig/prompt.webp" alt="Structure of the system prompt: physical system context, candidate fault descriptions, diagnostic guidance and reasoning protocol, with abridged excerpts from the multiphase flow facility prompt." width="2441" height="983" loading="lazy"></a>
+        </figure>
+        <p class="fig-hint">Swipe to see the full figure →</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section id="results" class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Results</h2>
+        <p class="lede">Without any labeled fault data, <span class="ar">AgentRCA</span> approaches fully supervised classifiers on a real multiphase-flow facility, and separates 13 candidate states in a plant-wide chemical process.</p>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span class="stat-num">90.8<small>%</small></span><span class="stat-label">Top-1 accuracy on PRONTO<br><small>98.7% Top-2 · 5 states · random 20%</small></span></div>
+        <div class="stat"><span class="stat-num">81.0<small>%</small></span><span class="stat-label">Top-2 accuracy on TEP<br><small>70.3% Top-1 · 13 states · random 15.4%</small></span></div>
+        <div class="stat"><span class="stat-num">0</span><span class="stat-label">Labeled fault windows used<br><small>only normal data and fault descriptions</small></span></div>
+      </div>
+
+      <div class="seg center" role="tablist" aria-label="Benchmark" data-tabgroup>
+        <button role="tab" type="button" aria-selected="true" data-target="b-pronto">PRONTO multiphase flow</button>
+        <button role="tab" type="button" aria-selected="false" data-target="b-tep">Tennessee Eastman process</button>
+      </div>
+
+      <div class="panel" id="b-pronto" role="tabpanel">
+        <p class="bench-intro">Real measurements from a physical multiphase-flow facility<a class="cite" data-ref="pronto" href="#ref-pronto"></a>. Faults were induced with increasing severity, so their signatures evolve over time rather than appearing as clean steps.</p>
+        <ul class="facts">
+          <li><b>11</b> process variables</li>
+          <li><b>5</b> states: normal, air blockage, air leakage, diverted flow, slugging</li>
+          <li><b>60 s</b> windows</li>
+        </ul>
+        <figure class="fig paper scroll">
+          <a class="zoom only-light" href="static/img/fig/pronto_accuracy.webp" target="_blank" rel="noopener"><img src="static/img/fig/pronto_accuracy.webp" alt="PRONTO: AgentRCA reaches 90.8% Top-1 and 98.7% Top-2 without labeled faults; the LLM without tools reaches 28.3%; supervised baselines reach 95.6 to 98.7% with all labels and need about 40 labeled windows per fault type to surpass AgentRCA." width="2439" height="1196" loading="lazy"></a>
+          <a class="zoom only-dark" href="static/img/fig/pronto_accuracy_dark.webp" target="_blank" rel="noopener"><img src="static/img/fig/pronto_accuracy_dark.webp" alt="PRONTO: AgentRCA reaches 90.8% Top-1 and 98.7% Top-2 without labeled faults; the LLM without tools reaches 28.3%; supervised baselines reach 95.6 to 98.7% with all labels and need about 40 labeled windows per fault type to surpass AgentRCA." width="2439" height="1196" loading="lazy"></a>
+          <figcaption><strong>(A)</strong> Top-1 accuracy of zero-shot methods and of supervised baselines trained on all 374 labeled windows; the light part of the <span class="ar">AgentRCA</span> bar is its Top-2 accuracy. <strong>(B)</strong> Supervised accuracy as labeled windows per fault type shrink (log scale), against <span class="ar">AgentRCA</span>'s zero-shot accuracy.</figcaption>
+        </figure>
+        <p class="fig-hint">Swipe to see the full figure →</p>
+        <p class="callout"><strong>How many labels is zero-shot worth?</strong> LightGBM<a class="cite" data-ref="lightgbm" href="#ref-lightgbm"></a> and the autoencoder classifier first exceed <span class="ar">AgentRCA</span>'s Top-1 accuracy with 40 labeled windows per class (about 3&nbsp;h of labeled operation, 2.4&nbsp;h of it faulty). With five per class, the best baseline reaches 65.1%. The LLM given raw measurements and documentation but no tools<a class="cite" data-ref="llmtime" href="#ref-llmtime"></a><a class="cite" data-ref="sigllm" href="#ref-sigllm"></a> reaches only 28.3%.</p>
+      </div>
+
+      <div class="panel" id="b-tep" role="tabpanel" hidden>
+        <p class="bench-intro">The Tennessee Eastman process<a class="cite" data-ref="tep" href="#ref-tep"></a>: a simulated closed-loop chemical plant where fault effects propagate through recycle streams and control loops.</p>
+        <ul class="facts">
+          <li><b>52</b> measured and manipulated variables</li>
+          <li><b>13</b> states: normal + Faults 1, 2, 4–8, 10–14</li>
+          <li><b>1 h</b> windows</li>
+        </ul>
+        <figure class="fig paper scroll">
+          <a class="zoom only-light" href="static/img/fig/tep_accuracy.webp" target="_blank" rel="noopener"><img src="static/img/fig/tep_accuracy.webp" alt="TEP: AgentRCA reaches 70.3% Top-1 and 81.0% Top-2 without labeled faults; the LLM without tools reaches 33.8%; LightGBM needs about 5 hours of labeled data per fault type to surpass AgentRCA's Top-1 accuracy." width="2440" height="1196" loading="lazy"></a>
+          <a class="zoom only-dark" href="static/img/fig/tep_accuracy_dark.webp" target="_blank" rel="noopener"><img src="static/img/fig/tep_accuracy_dark.webp" alt="TEP: AgentRCA reaches 70.3% Top-1 and 81.0% Top-2 without labeled faults; the LLM without tools reaches 33.8%; LightGBM needs about 5 hours of labeled data per fault type to surpass AgentRCA's Top-1 accuracy." width="2440" height="1196" loading="lazy"></a>
+          <figcaption><strong>(A)</strong> Top-1 accuracy of zero-shot methods and of supervised baselines trained on all labeled windows; the light part of the <span class="ar">AgentRCA</span> bar is its Top-2 accuracy. <strong>(B)</strong> Supervised accuracy against hours of labeled data per fault type (log scale; one window = 1&nbsp;h).</figcaption>
+        </figure>
+        <p class="fig-hint">Swipe to see the full figure →</p>
+        <p class="callout"><strong>How many labels is zero-shot worth?</strong> With about 2&nbsp;h of labeled data per fault type, the best supervised baseline reaches 39.5%. LightGBM<a class="cite" data-ref="lightgbm" href="#ref-lightgbm"></a>, the most sample-efficient, needs about 5&nbsp;h per fault type (75&nbsp;h in total) to exceed <span class="ar">AgentRCA</span>'s Top-1 accuracy, and about 14&nbsp;h per fault type to exceed its Top-2. The autoencoder classifier and MiniRocket<a class="cite" data-ref="minirocket" href="#ref-minirocket"></a> need about 72&nbsp;h per fault type.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ TRACES ============ -->
+  <section id="traces" class="section alt">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Diagnostic traces</h2>
+        <p class="lede">Every diagnosis comes with the evidence behind it. Step through how the agent reached its answer, including when it gets it wrong.</p>
+      </div>
+
+      <div class="seg center" role="tablist" aria-label="Example diagnosis" data-tabgroup>
+        <button role="tab" type="button" aria-selected="true" data-target="t-pronto"><span class="dot" aria-hidden="true"></span>PRONTO · Air leakage</button>
+        <button role="tab" type="button" aria-selected="false" data-target="t-tep"><span class="dot miss" aria-hidden="true"></span>TEP · Fault 11</button>
+      </div>
+
+      <!-- PRONTO: correct diagnosis -->
+      <div class="panel" id="t-pronto" role="tabpanel">
+        <div class="trace-layout">
+          <figure class="fig paper">
+            <a class="zoom only-light" href="static/img/fig/pronto_window.webp" target="_blank" rel="noopener"><img src="static/img/fig/pronto_window.webp" alt="The diagnosed 60-second air leakage window with one window of context on each side: pressures, gas outlet flow and the three-phase separator air valve, compared with the normal reference at the same setpoints." width="1034" height="1308" loading="lazy"></a>
+            <a class="zoom only-dark" href="static/img/fig/pronto_window_dark.webp" target="_blank" rel="noopener"><img src="static/img/fig/pronto_window_dark.webp" alt="The diagnosed 60-second air leakage window with one window of context on each side: pressures, gas outlet flow and the three-phase separator air valve, compared with the normal reference at the same setpoints." width="1034" height="1308" loading="lazy"></a>
+            <figcaption>Solid lines: measured signals. Dashed lines and bands: mean ±1 std of normal windows at the same air and water setpoints.</figcaption>
+          </figure>
+          <div class="trace-wrap">
+            <div class="trace-bar">
+              <span class="label">Tool outputs verbatim (selected lines), reasoning paraphrased</span>
+              <div class="trace-ctrl"><button type="button" data-replay><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"/></svg>Replay</button></div>
+            </div>
+            <ol class="trace">
+              <li><div class="tb think"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>Agent</div>Setpoints noted; checking which sensors deviate from normal behavior.</div></li>
+              <li><div class="tb tool"><div class="who"><span>Autoencoder residuals</span><math><msubsup><mi>s</mi><mi>m</mi><mtext>AE</mtext></msubsup></math></div>
+<pre><span class="sn-valve">ThreePhaseSeparatorAirValve</span>     11.25x
+ThreePhaseSeparatorWaterLevel    2.61x
+<span class="sn-gas">TopSeparatorGasOutletFlow</span>        2.04x</pre></div></li>
+              <li><div class="tb think"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>Agent</div>The air valve dominates, hinting at controller compensation; checking each direction.</div></li>
+              <li><div class="tb tool"><div class="who"><span>Statistical shifts</span><math><msubsup><mi>s</mi><mi>m</mi><mi>μ</mi></msubsup></math></div>
+<pre><span class="sn-valve">ThreePhaseSeparatorAirValve</span>: <span class="tag-sev">[SEVERE DECREASE]</span>  −26.95σ
+<span class="sn-riser">RiserTopPressure</span>:            <span class="tag-sev">[SEVERE DECREASE]</span>   −3.52σ
+<span class="sn-air">InputAirDeliveryPressure</span>:    <span class="tag-sev">[NORMAL MEAN]</span>       −1.03σ</pre></div></li>
+              <li><div class="tb think"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>Agent</div>Valve closes to retain gas, with no upstream pressure build-up: blockage unlikely. Checking couplings.</div></li>
+              <li><div class="tb tool"><div class="who"><span>Correlation changes</span><math><mi mathvariant="normal">Δ</mi><mi>𝐑</mi></math></div>
+<pre><span class="sn-mix">MixingZonePressure</span> &lt;-&gt; <span class="sn-riser">RiserTopPressure</span>:
+ -&gt; Current: −0.05 (Baseline: +0.48)
+<span class="sn-air">InputAirDeliveryPressure</span> &lt;-&gt; <span class="sn-riser">RiserTopPressure</span>:
+ -&gt; Current: −0.14 (Baseline: +0.49)</pre></div></li>
+              <li><div class="tb diag"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Ranked diagnosis</div>
+                Air leakage ≻ Air blockage ≻ Diverted flow ≻ …<span class="verdict">✓ matches the annotated state</span>
+                <p class="ev"><b>Evidence:</b> <span class="sn-valve">air valve</span> closing to retain gas; <span class="sn-riser">riser-top pressure</span> decreases while <span class="sn-air">air delivery pressure</span> stays normal.</p></div></li>
+            </ol>
+          </div>
+        </div>
+        <p class="fig-caption">The autoencoder flags the separator air valve. Statistical shifts show it closing sharply while the riser-top pressure falls and the air delivery pressure stays normal, which argues against an air blockage. Correlation changes confirm altered coupling between the air supply and the riser.</p>
+      </div>
+
+      <!-- TEP: instructive error -->
+      <div class="panel" id="t-tep" role="tabpanel" hidden>
+        <div class="trace-layout">
+          <figure class="fig paper">
+            <a class="zoom only-light" href="static/img/fig/tep_confusion.webp" target="_blank" rel="noopener"><img src="static/img/fig/tep_confusion.webp" alt="TEP Top-1 confusion matrix over three runs and per-state Top-1 and Top-2 accuracy; the outlined cell marks Fault 11 windows diagnosed as Fault 14." width="1103" height="1467" loading="lazy"></a>
+            <a class="zoom only-dark" href="static/img/fig/tep_confusion_dark.webp" target="_blank" rel="noopener"><img src="static/img/fig/tep_confusion_dark.webp" alt="TEP Top-1 confusion matrix over three runs and per-state Top-1 and Top-2 accuracy; the outlined cell marks Fault 11 windows diagnosed as Fault 14." width="1103" height="1467" loading="lazy"></a>
+            <figcaption>Top-1 confusion matrix over three runs (%, per true state) and per-state Top-1 / Top-2 accuracy. The outlined cell is the error traced on the right.</figcaption>
+          </figure>
+          <div class="trace-wrap">
+            <div class="trace-bar">
+              <span class="label">Tool outputs verbatim (selected lines), reasoning paraphrased</span>
+              <div class="trace-ctrl"><button type="button" data-replay><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"/></svg>Replay</button></div>
+            </div>
+            <ol class="trace">
+              <li><div class="tb think"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>Agent</div>Checking which sensors deviate from normal behavior.</div></li>
+              <li><div class="tb tool"><div class="who"><span>Autoencoder residuals</span><math><msubsup><mi>s</mi><mi>m</mi><mtext>AE</mtext></msubsup></math></div>
+<pre>Reactor cooling water flow setpoint        23.14x
+Reactor temperature                         9.18x
+Reactor cooling water outlet temperature    2.99x</pre></div></li>
+              <li><div class="tb think"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>Agent</div>The reactor cooling circuit is the epicenter; checking direction and variability.</div></li>
+              <li><div class="tb tool"><div class="who"><span>Statistical shifts</span><math><msubsup><mi>s</mi><mi>m</mi><mi>μ</mi></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>m</mi><mi>v</mi></msubsup></math></div>
+<pre>Reactor cooling water flow setpoint:
+ -&gt; Mean:        <span class="tag-sev">[SEVERE DECREASE]</span>  −22.02σ
+ -&gt; Fluctuation: <span class="tag-sev">[EXTREME NOISE]</span>     4.79x</pre></div></li>
+              <li><div class="tb think"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>Agent</div>Step, smooth variation or valve sticking? Checking the temporal signatures.</div></li>
+              <li><div class="tb tool"><div class="who"><span>Temporal signatures</span><math><msubsup><mi>s</mi><mrow><mi>m</mi><mo>,</mo><mi>g</mi></mrow><mtext>temp</mtext></msubsup></math></div>
+<pre>ReactorCoolingWaterFlowSetpoint:
+ / range: <span class="tag-sev">[HIGH VARIABILITY]</span>  z = +12.78
+ / slope: <span class="tag-sev">[UPWARD TREND]</span>      z = +10.83</pre></div></li>
+              <li><div class="tb think decisive"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>Agent</div><b>Decisive step:</b> the upward ramp of the cooling-water command reads as a valve limit cycle rather than smooth swings.</div></li>
+              <li><div class="tb diag"><div class="who"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Ranked diagnosis <span class="who-note">(all reactor-cooling faults)</span></div>
+                <ol>
+                  <li>Reactor cooling water valve sticking (Fault 14)</li>
+                  <li><b>Reactor cooling water temperature variation (Fault 11)</b><span class="verdict">✓ true state</span></li>
+                  <li>Reactor cooling water temperature disturbance (Fault 4)</li>
+                </ol></div></li>
+            </ol>
+          </div>
+        </div>
+        <p class="fig-caption">A representative error. The agent correctly localizes the anomaly in the reactor cooling circuit, but reads the upward trend of the cooling-water flow setpoint as valve sticking (Fault 14) rather than a controller response to a varying inlet temperature (Fault 11). The true fault is ranked second, and the trace makes the competing interpretation explicit and checkable. Errors concentrate on normal operation and on random-variation or slow-drift faults (8, 12, 13).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ ANALYSIS ============ -->
+  <section id="analysis" class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>What drives the diagnosis?</h2>
+        <p class="lede">Accuracy comes from <strong>quantitative evidence</strong> measured against the right normal reference, combined with <strong>engineering knowledge organized around fault mechanisms</strong>. The prompting protocol matters much less.</p>
+      </div>
+
+      <div class="results-panel" data-tables="ablations" aria-label="Ablation results"></div>
+
+      <div class="sub">
+        <div class="sub-head">
+          <h3>Does the agent actually use the evidence?</h3>
+          <p>For windows diagnosed correctly in all three runs, we replace one tool's output with the same tool's output from a window of a <em>different</em> fault, keeping all other evidence unchanged. If the trace were decorative, the diagnosis would not move.</p>
+        </div>
+        <div class="stats">
+          <div class="stat"><span class="stat-num">100<small>%</small></span><span class="stat-label">PRONTO diagnoses kept<br><small>control: shifts from another window of the same state</small></span></div>
+          <div class="stat"><span class="stat-num">83<small>%</small></span><span class="stat-label">PRONTO diagnoses changed<br><small>by swapping in another fault's statistical shifts</small></span></div>
+          <div class="stat"><span class="stat-num">70<small>%</small></span><span class="stat-label">Switch to the injected fault<br><small>on PRONTO (33% on TEP)</small></span></div>
+        </div>
+        <figure class="swap" aria-labelledby="swapCap">
+          <div class="swap-legend" aria-hidden="true"><span><i class="u"></i>Unchanged</span><span><i class="p"></i>Follows injected evidence</span><span><i class="o"></i>Other state</span></div>
+          <div class="swap-grid">
+            <div class="swap-group">
+              <h4>PRONTO <small>23 windows</small></h4>
+              <div class="swap-row ctrl">
+                <span class="swap-label">Control (same state)</span>
+                <svg class="swap-bar" role="img" aria-label="Control (same state): 23 of 23 unchanged">
+                  <rect class="u" x="0%" y="0" width="100%" height="100%"><title>23 of 23 windows unchanged (100%)</title></rect>
+                  <text class="u" x="50%" y="50%">100</text>
+                </svg>
+              </div>
+              <div class="swap-row">
+                <span class="swap-label">Swap statistical shifts</span>
+                <svg class="swap-bar" role="img" aria-label="Swap statistical shifts: 4 of 23 unchanged, 16 of 23 follow the injected evidence, 3 of 23 change to another state">
+                  <rect class="u" x="0%" y="0" width="17.39%" height="100%"><title>4 of 23 windows unchanged (17%)</title></rect>
+                  <text class="u" x="8.7%" y="50%">17</text>
+                  <rect class="p" x="17.39%" y="0" width="69.57%" height="100%"><title>16 of 23 windows follow the injected evidence (70%)</title></rect>
+                  <text class="p" x="52.17%" y="50%">70</text>
+                  <rect class="o" x="86.96%" y="0" width="13.04%" height="100%"><title>3 of 23 windows change to another state (13%)</title></rect>
+                  <text class="o" x="93.48%" y="50%">13</text>
+                </svg>
+              </div>
+              <div class="swap-row">
+                <span class="swap-label">Swap autoencoder residuals</span>
+                <svg class="swap-bar" role="img" aria-label="Swap autoencoder residuals: 22 of 23 unchanged, 1 of 23 change to another state">
+                  <rect class="u" x="0%" y="0" width="95.65%" height="100%"><title>22 of 23 windows unchanged (96%)</title></rect>
+                  <text class="u" x="47.83%" y="50%">96</text>
+                  <rect class="o" x="95.65%" y="0" width="4.35%" height="100%"><title>1 of 23 windows change to another state (4%)</title></rect>
+                </svg>
+              </div>
+              <div class="swap-row">
+                <span class="swap-label">Swap correlations</span>
+                <svg class="swap-bar" role="img" aria-label="Swap correlations: 23 of 23 unchanged">
+                  <rect class="u" x="0%" y="0" width="100%" height="100%"><title>23 of 23 windows unchanged (100%)</title></rect>
+                  <text class="u" x="50%" y="50%">100</text>
+                </svg>
+              </div>
+            </div>
+            <div class="swap-group">
+              <h4>TEP <small>54 windows</small></h4>
+              <div class="swap-row ctrl">
+                <span class="swap-label">Control (same state)</span>
+                <svg class="swap-bar" role="img" aria-label="Control (same state): 48 of 54 unchanged, 6 of 54 change to another state">
+                  <rect class="u" x="0%" y="0" width="88.89%" height="100%"><title>48 of 54 windows unchanged (89%)</title></rect>
+                  <text class="u" x="44.44%" y="50%">89</text>
+                  <rect class="o" x="88.89%" y="0" width="11.11%" height="100%"><title>6 of 54 windows change to another state (11%)</title></rect>
+                  <text class="o" x="94.44%" y="50%">11</text>
+                </svg>
+              </div>
+              <div class="swap-row">
+                <span class="swap-label">Swap statistical shifts</span>
+                <svg class="swap-bar" role="img" aria-label="Swap statistical shifts: 16 of 54 unchanged, 18 of 54 follow the injected evidence, 20 of 54 change to another state">
+                  <rect class="u" x="0%" y="0" width="29.63%" height="100%"><title>16 of 54 windows unchanged (30%)</title></rect>
+                  <text class="u" x="14.81%" y="50%">30</text>
+                  <rect class="p" x="29.63%" y="0" width="33.33%" height="100%"><title>18 of 54 windows follow the injected evidence (33%)</title></rect>
+                  <text class="p" x="46.3%" y="50%">33</text>
+                  <rect class="o" x="62.96%" y="0" width="37.04%" height="100%"><title>20 of 54 windows change to another state (37%)</title></rect>
+                  <text class="o" x="81.48%" y="50%">37</text>
+                </svg>
+              </div>
+              <div class="swap-row">
+                <span class="swap-label">Swap autoencoder residuals</span>
+                <svg class="swap-bar" role="img" aria-label="Swap autoencoder residuals: 48 of 54 unchanged, 2 of 54 follow the injected evidence, 4 of 54 change to another state">
+                  <rect class="u" x="0%" y="0" width="88.89%" height="100%"><title>48 of 54 windows unchanged (89%)</title></rect>
+                  <text class="u" x="44.44%" y="50%">89</text>
+                  <rect class="p" x="88.89%" y="0" width="3.7%" height="100%"><title>2 of 54 windows follow the injected evidence (4%)</title></rect>
+                  <rect class="o" x="92.59%" y="0" width="7.41%" height="100%"><title>4 of 54 windows change to another state (7%)</title></rect>
+                </svg>
+              </div>
+              <div class="swap-row">
+                <span class="swap-label">Swap correlations</span>
+                <svg class="swap-bar" role="img" aria-label="Swap correlations: 52 of 54 unchanged, 2 of 54 change to another state">
+                  <rect class="u" x="0%" y="0" width="96.3%" height="100%"><title>52 of 54 windows unchanged (96%)</title></rect>
+                  <text class="u" x="48.15%" y="50%">96</text>
+                  <rect class="o" x="96.3%" y="0" width="3.7%" height="100%"><title>2 of 54 windows change to another state (4%)</title></rect>
+                </svg>
+              </div>
+              <div class="swap-row">
+                <span class="swap-label">Swap temporal signatures</span>
+                <svg class="swap-bar" role="img" aria-label="Swap temporal signatures: 41 of 54 unchanged, 3 of 54 follow the injected evidence, 10 of 54 change to another state">
+                  <rect class="u" x="0%" y="0" width="75.93%" height="100%"><title>41 of 54 windows unchanged (76%)</title></rect>
+                  <text class="u" x="37.96%" y="50%">76</text>
+                  <rect class="p" x="75.93%" y="0" width="5.56%" height="100%"><title>3 of 54 windows follow the injected evidence (6%)</title></rect>
+                  <rect class="o" x="81.48%" y="0" width="18.52%" height="100%"><title>10 of 54 windows change to another state (19%)</title></rect>
+                  <text class="o" x="90.74%" y="50%">19</text>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <figcaption id="swapCap">Outcome of replacing one tool's output with that of a window from a different fault (control: a window of the same state). Shares of windows diagnosed correctly in all three runs. Directional statistical shifts have the strongest influence; swapping residuals or correlations rarely overturns the other tools.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ REFERENCES ============ -->
+  <!-- Order = citation numbers on the page (see main.js). -->
+  <section id="references" class="section alt">
+    <div class="wrap">
+      <details class="refs-box" id="refsBox" open>
+        <summary class="section-head">
+          <h2>References</h2>
+          <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>
+        </summary>
+        <ol class="refs" id="refList">
+          <li id="ref-deepseek"><a class="ref-title" href="https://arxiv.org/abs/2609.19969" target="_blank" rel="noopener">DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression</a><span class="ref-meta">Anyi Xu et al. · arXiv 2026</span></li>
+          <li id="ref-pronto"><a class="ref-title" href="https://doi.org/10.1016/j.jprocont.2019.08.007" target="_blank" rel="noopener">A Heterogeneous Benchmark Dataset for Data Analytics: Multiphase Flow Facility Case Study</a><span class="ref-meta">Anna Stief et al. · Journal of Process Control 2019 · <a href="https://doi.org/10.5281/zenodo.1341583" target="_blank" rel="noopener">dataset</a></span></li>
+          <li id="ref-lightgbm"><a class="ref-title" href="https://papers.nips.cc/paper_files/paper/2017/hash/6449f44a102fde848669bdd9eb6b76fa-Abstract.html" target="_blank" rel="noopener">LightGBM: A Highly Efficient Gradient Boosting Decision Tree</a><span class="ref-meta">Guolin Ke et al. · NeurIPS 2017</span></li>
+          <li id="ref-llmtime"><a class="ref-title" href="https://papers.nips.cc/paper_files/paper/2023/hash/3eb7ca52e8207697361b2c0fb3926511-Abstract-Conference.html" target="_blank" rel="noopener">Large Language Models Are Zero-Shot Time Series Forecasters</a><span class="ref-meta">Nate Gruver, Marc Finzi, Shikai Qiu, Andrew Gordon Wilson · NeurIPS 2023</span></li>
+          <li id="ref-sigllm"><a class="ref-title" href="https://arxiv.org/abs/2405.14755" target="_blank" rel="noopener">Large Language Models Can Be Zero-Shot Anomaly Detectors for Time Series?</a><span class="ref-meta">Sarah Alnegheimish et al. · arXiv 2024</span></li>
+          <li id="ref-tep"><a class="ref-title" href="https://doi.org/10.1016/0098-1354(93)80018-I" target="_blank" rel="noopener">A Plant-Wide Industrial Process Control Problem</a><span class="ref-meta">James J. Downs, Ernest F. Vogel · Computers &amp; Chemical Engineering 1993 · <a href="https://doi.org/10.7910/DVN/6C3JR1" target="_blank" rel="noopener">dataset</a></span></li>
+          <li id="ref-minirocket"><a class="ref-title" href="https://doi.org/10.1145/3447548.3467231" target="_blank" rel="noopener">MiniRocket: A Very Fast (Almost) Deterministic Transform for Time Series Classification</a><span class="ref-meta">Angus Dempster, Daniel F. Schmidt, Geoffrey I. Webb · KDD 2021</span></li>
+          <li id="ref-gpt56"><a class="ref-title" href="https://openai.com/index/gpt-5-6/" target="_blank" rel="noopener">GPT-5.6: Frontier Intelligence that Scales with Your Ambition</a><span class="ref-meta">OpenAI · 2026</span></li>
+          <li id="ref-qwen"><a class="ref-title" href="https://huggingface.co/Qwen/Qwen3-30B-A3B-Thinking-2507" target="_blank" rel="noopener">Qwen3-30B-A3B-Thinking-2507</a><span class="ref-meta">Qwen Team · model card 2025</span></li>
+        </ol>
+      </details>
+    </div>
+  </section>
+
+  <!-- ============ CITATION ============ -->
+  <section id="citation" class="section">
+    <div class="wrap narrow">
+      <div class="section-head">
+        <h2>Citation</h2>
+      </div>
+      <div class="bibtex">
+        <button class="copy" id="copyBib" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>Copy</span>
+        </button>
+<pre><code id="bib">@article{wei2026agentrca,
+  title   = {Agentic Root Cause Analysis through Evidence-Grounded Reasoning without Fault Samples},
+  author  = {Wei, Amaury and Fink, Olga},
+  journal = {arXiv preprint arXiv:2607.22385},
+  year    = {2026}
+}</code></pre>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <p>Copyright © 2026 · Website by <a href="https://amaurywei.com" target="_blank" rel="noopener">Amaury Wei</a></p>
+  </div>
+</footer>
+
+<script src="static/js/main.js?v=8"></script>
+</body>
+</html>
